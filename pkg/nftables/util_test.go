@@ -2,6 +2,7 @@ package nftables
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -170,6 +171,78 @@ table ip firewall {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := equal(s.Name(), dest.Name()); got != tt.want {
 				t.Errorf("equal() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func Test_truncateComment(t *testing.T) {
+	tests := []struct {
+		name    string
+		comment string
+		want    string
+	}{
+		{
+			name:    "comment within the limit is not changed",
+			comment: "accept traffic for np test tcp, fqdn: test.com",
+			want:    "accept traffic for np test tcp, fqdn: test.com",
+		},
+		{
+			name:    "comment with exactly the maximum length is not changed",
+			comment: strings.Repeat("a", nftablesCommentMaxLength),
+			want:    strings.Repeat("a", nftablesCommentMaxLength),
+		},
+		{
+			name:    "too long comment is shortened",
+			comment: "accept traffic for np allow-to-external-registries-new tcp, fqdn: prod-eu-central-1-starport-layer-bucket.s3.eu-central-1.amazonaws.com",
+			want:    "accept traffic for np allow-to-external-registries-new tcp, fqdn: prod-eu-central-1-starport-layer-bucket.s3.eu-central-1.ama...",
+		},
+		{
+			name:    "too long comment without fqdn is shortened",
+			comment: "accept traffic for k8s service default/very-long-service-name-which-is-used-for-something-important-and-makes-the-comment-too-long",
+			want:    "accept traffic for k8s service default/very-long-service-name-which-is-used-for-something-important-and-makes-the-comment-too...",
+		},
+		{
+			name:    "too long comment with long policy name is shortened",
+			comment: "accept traffic for np " + strings.Repeat("n", 130) + ", fqdn: test.com",
+			want:    "accept traffic for np " + strings.Repeat("n", 103) + "...",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := truncateComment(tt.comment)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("truncateComment() diff = %s", diff)
+			}
+			if len(got) > nftablesCommentMaxLength {
+				t.Errorf("truncateComment() length = %d, want <= %d", len(got), nftablesCommentMaxLength)
+			}
+		})
+	}
+}
+
+func Test_assembleDestinationPortRule(t *testing.T) {
+	tests := []struct {
+		name    string
+		comment string
+		want    string
+	}{
+		{
+			name:    "short comment",
+			comment: "accept traffic for np allow-to-internet tcp",
+			want:    `ip saddr == @cluster_prefixes tcp dport { 443 } counter accept comment "accept traffic for np allow-to-internet tcp"`,
+		},
+		{
+			name:    "comment is truncated to the nftables limit",
+			comment: "accept traffic for np allow-to-external-registries-new tcp, fqdn: prod-eu-central-1-starport-layer-bucket.s3.eu-central-1.amazonaws.com",
+			want:    `ip saddr == @cluster_prefixes tcp dport { 443 } counter accept comment "accept traffic for np allow-to-external-registries-new tcp, fqdn: prod-eu-central-1-starport-layer-bucket.s3.eu-central-1.ama..."`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := assembleDestinationPortRule([]string{"ip saddr == @cluster_prefixes"}, "tcp", []string{"443"}, false, tt.comment)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("assembleDestinationPortRule() diff = %s", diff)
 			}
 		})
 	}
