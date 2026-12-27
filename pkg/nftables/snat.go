@@ -24,7 +24,24 @@ func snatRules(f *Nftables) (nftablesRules, error) {
 	if f.primaryPrivateNet == nil {
 		return nil, fmt.Errorf("no primary private network found")
 	}
-	sourceNetworks := strings.Join(f.primaryPrivateNet.Prefixes, ", ")
+	// only IPv4 is translated, IPv6 prefixes must not be part of the rules as nftables rejects sets with mixed address families
+	ipv4Prefixes := []string{}
+	for _, prefix := range f.primaryPrivateNet.Prefixes {
+		ip, _, err := net.ParseCIDR(prefix)
+		if err != nil {
+			return nil, fmt.Errorf("could not parse cidr %s", prefix)
+		}
+		if ip.To4() != nil {
+			ipv4Prefixes = append(ipv4Prefixes, prefix)
+		}
+	}
+	if len(ipv4Prefixes) == 0 {
+		if len(f.firewall.Spec.EgressRules) > 0 {
+			f.log.Info("skipping egress rules because the primary private network has no ipv4 prefix")
+		}
+		return nftablesRules{}, nil
+	}
+	sourceNetworks := strings.Join(ipv4Prefixes, ", ")
 
 	rules := nftablesRules{}
 	for _, s := range f.firewall.Spec.EgressRules {
@@ -37,8 +54,12 @@ func snatRules(f *Nftables) (nftablesRules, error) {
 			continue
 		}
 
-		hmap := []string{}
-		for k, i := range s.IPs {
+		if len(s.IPs) == 0 {
+			return nil, fmt.Errorf("need to specify at least one address for SNAT")
+		}
+
+		ips := []string{}
+		for _, i := range s.IPs {
 			ip := net.ParseIP(i)
 			if ip == nil {
 				return nil, fmt.Errorf("could not parse ip %s", i)
@@ -60,16 +81,24 @@ func snatRules(f *Nftables) (nftablesRules, error) {
 			if !innets {
 				return nil, fmt.Errorf("ip %s is not in any prefix of network %s", i, s.NetworkID)
 			}
-			hmap = append(hmap, fmt.Sprintf("%d : %s", k, ip.String()))
+			if ip.To4() == nil {
+				f.log.Info("skipping ipv6 address in egress rule, only ipv4 is supported", "network", s.NetworkID, "address", i)
+				continue
+			}
+			ips = append(ips, ip.String())
 		}
 
-		var to string
-		if len(s.IPs) == 0 {
-			return nil, fmt.Errorf("need to specify at least one address for SNAT")
-		} else if len(s.IPs) == 1 {
-			to = s.IPs[0]
-		} else {
-			to = fmt.Sprintf("to jhash ip daddr . tcp sport mod %d map { %s }", len(s.IPs), strings.Join(hmap, ", "))
+		if len(ips) == 0 {
+			continue
+		}
+
+		to := ips[0]
+		if len(ips) > 1 {
+			hmap := []string{}
+			for k, ip := range ips {
+				hmap = append(hmap, fmt.Sprintf("%d : %s", k, ip))
+			}
+			to = fmt.Sprintf("to jhash ip daddr . tcp sport mod %d map { %s }", len(ips), strings.Join(hmap, ", "))
 		}
 
 		snatRule := snatRule{
