@@ -29,28 +29,35 @@ type (
 	// CheckFunc returns an error if the firewall is not able to forward traffic.
 	CheckFunc func() error
 
+	// ConfigFunc returns a value that changes if the routing configuration was written.
+	ConfigFunc func() string
+
 	// Manager configures the distance that was assigned to the firewall as long as the firewall is healthy.
 	// Otherwise, it configures the longest distance, such that another firewall can take over. The routes are not withdrawn,
 	// so the traffic still flows if there is no other firewall or if the check fails on all of them.
 	Manager struct {
 		log           logr.Logger
 		check         CheckFunc
+		config        ConfigFunc
 		checkInterval time.Duration
 
-		mu        sync.Mutex
-		assigned  *firewallv2.FirewallDistance
-		apply     ApplyFunc
-		applied   *firewallv2.FirewallDistance
-		healthy   *bool
-		failures  int
-		successes int
+		mu       sync.Mutex
+		assigned *firewallv2.FirewallDistance
+		apply    ApplyFunc
+		applied  *firewallv2.FirewallDistance
+		// appliedConfig is the routing configuration after the last attempt to apply a distance
+		appliedConfig string
+		healthy       *bool
+		failures      int
+		successes     int
 	}
 )
 
-func New(log logr.Logger, check CheckFunc) *Manager {
+func New(log logr.Logger, check CheckFunc, config ConfigFunc) *Manager {
 	return &Manager{
 		log:           log,
 		check:         check,
+		config:        config,
 		checkInterval: defaultCheckInterval,
 	}
 }
@@ -115,6 +122,15 @@ func (m *Manager) runCheck(ctx context.Context) {
 		return
 	}
 
+	if m.config() != m.appliedConfig {
+		// The routing was restarted and uses its boot configuration with the longest distance, e.g. because the
+		// firewall was frozen. As after a reboot, the firewall must be healthy for a while to attract traffic again.
+		m.log.Info("routing configuration was replaced, releasing the traffic")
+		m.healthy = new(false)
+		m.successes = 0
+		m.applied = nil
+	}
+
 	if err != nil {
 		m.failures++
 		m.successes = 0
@@ -156,7 +172,9 @@ func (m *Manager) applyLocked(ctx context.Context) error {
 		force    = m.applied == nil || *m.applied != distance
 	)
 
-	if err := m.apply(ctx, distance, force); err != nil {
+	err := m.apply(ctx, distance, force)
+	m.appliedConfig = m.config()
+	if err != nil {
 		return err
 	}
 

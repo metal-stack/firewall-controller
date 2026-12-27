@@ -3,6 +3,7 @@ package distance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/go-logr/logr"
@@ -15,14 +16,16 @@ func TestManager(t *testing.T) {
 	var (
 		checkErr, applyErr error
 		configured         firewallv2.FirewallDistance
+		config             = "installed"
 		firstApply         = true
 
-		m     = New(logr.Discard(), func() error { return checkErr })
+		m     = New(logr.Discard(), func() error { return checkErr }, func() string { return config })
 		apply = func(_ context.Context, d firewallv2.FirewallDistance, force bool) error {
 			if applyErr == nil {
 				require.Equal(t, d != configured || firstApply, force)
 				firstApply = false
 				configured = d
+				config = fmt.Sprintf("distance %d", d)
 			}
 			return applyErr
 		}
@@ -75,12 +78,31 @@ func TestManager(t *testing.T) {
 	applyErr = nil
 	run(1)
 	requireApplied(1)
+
+	// frr was restarted with its boot configuration, the healthy firewall must not keep the distance forever
+	config, configured, firstApply = "boot", firewallv2.FirewallLongestDistance, true
+	run(1)
+	requireApplied(8)
+	run(healthyThreshold - 2)
+	requireApplied(8)
+	run(1)
+	requireApplied(1)
+
+	// a failed reload after writing the configuration is no restart
+	applyErr = errors.New("frr reload failed")
+	require.Error(t, m.Assign(t.Context(), 0, func(context.Context, firewallv2.FirewallDistance, bool) error {
+		config = "written, but not reloaded"
+		return applyErr
+	}))
+	m.apply, applyErr = apply, nil
+	run(1)
+	requireApplied(0)
 }
 
 func TestManager_RestartOfController(t *testing.T) {
 	var configured []firewallv2.FirewallDistance
 
-	m := New(logr.Discard(), func() error { return nil })
+	m := New(logr.Discard(), func() error { return nil }, func() string { return "" })
 	require.NoError(t, m.Assign(t.Context(), 0, func(_ context.Context, d firewallv2.FirewallDistance, _ bool) error {
 		configured = append(configured, d)
 		return nil

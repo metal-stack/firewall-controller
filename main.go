@@ -31,6 +31,7 @@ import (
 	"github.com/metal-stack/firewall-controller/v2/controllers"
 	"github.com/metal-stack/firewall-controller/v2/pkg/distance"
 	"github.com/metal-stack/firewall-controller/v2/pkg/frr"
+	"github.com/metal-stack/firewall-controller/v2/pkg/network"
 	"github.com/metal-stack/firewall-controller/v2/pkg/sysctl"
 	"github.com/metal-stack/firewall-controller/v2/pkg/updater"
 	// +kubebuilder:scaffold:imports
@@ -218,7 +219,7 @@ func main() {
 		panic(err)
 	}
 
-	distanceManager := distance.New(ctrl.Log.WithName("distance"), distance.Check)
+	distanceManager := distance.New(ctrl.Log.WithName("distance"), distance.Check, network.ConfigState)
 	if err := seedMgr.Add(distanceManager); err != nil {
 		l.Error("unable to add distance manager", "error", err)
 		panic(err)

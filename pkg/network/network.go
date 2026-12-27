@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/go-logr/logr"
@@ -17,6 +19,16 @@ const (
 	MetalNetworkerConfig = "/etc/metal/install.yaml"
 	frrConfig            = "/etc/frr/frr.conf"
 )
+
+// ConfigState returns a value that changes if the FRR configuration was written.
+func ConfigState() string {
+	info, err := os.Stat(frrConfig)
+	if err != nil {
+		return err.Error()
+	}
+
+	return fmt.Sprintf("%d %s", info.Size(), info.ModTime().Format(time.RFC3339Nano))
+}
 
 // ReconcileNetwork reconciles the network settings for a firewall
 // Changes both the FRR-Configuration and Nftable rules when network prefixes or FRR template changes
