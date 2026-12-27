@@ -16,6 +16,11 @@ const (
 	nfConntrackMax = Sysctl("/net/netfilter/nf_conntrack_max")
 	// nfConntrackMaxSetting defines the maximum settable
 	nfConntrackMaxSetting = 4194304
+	// nfConntrackTCPBeLiberal defines whether packets outside of the TCP window belong to a connection
+	nfConntrackTCPBeLiberal = Sysctl("/net/netfilter/nf_conntrack_tcp_be_liberal")
+	// nfConntrackTCPBeLiberalSetting accepts these packets. A firewall that takes over again may still have entries of
+	// connections which continued over another firewall in the meantime. With the default, it drops all of their packets.
+	nfConntrackTCPBeLiberalSetting = 1
 
 	// moduleBase is the root directory for module specific settings
 	moduleBase = "/sys/module"
@@ -40,6 +45,12 @@ func Tune(log *slog.Logger) error {
 	conntrackMax, err := Get(nfConntrackMax)
 	if err != nil {
 		return fmt.Errorf("unable to get value of %q %w", nfConntrackMax, err)
+	}
+
+	log.Info("set sysctl value", "key", nfConntrackTCPBeLiberal, "value", nfConntrackTCPBeLiberalSetting)
+	err = Set(nfConntrackTCPBeLiberal, nfConntrackTCPBeLiberalSetting)
+	if err != nil {
+		return fmt.Errorf("unable to set value of %q %w", nfConntrackTCPBeLiberal, err)
 	}
 
 	log.Info("set module value", "key", nfConntrackHashSize, "value", nfConntrackHashSizeSetting)
