@@ -74,8 +74,8 @@ func TestSnatRules(t *testing.T) {
 			},
 			cwnps: firewallv1.ClusterwideNetworkPolicyList{},
 			want: nftablesRules{
-				`ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat to jhash ip daddr . tcp sport mod 2 map { 0 : 185.0.0.2, 1 : 185.0.0.3 } random comment "snat for internet"`,
-				`ip saddr { 10.0.1.0/24 } oifname "vlan2" counter snat 100.0.0.2 random comment "snat for mpls"`,
+				`ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat to jhash ip daddr . tcp sport mod 2 map { 0 : 185.0.0.2, 1 : 185.0.0.3 } comment "snat for internet"`,
+				`ip saddr { 10.0.1.0/24 } oifname "vlan2" counter snat 100.0.0.2 comment "snat for mpls"`,
 			},
 		},
 		{
@@ -150,8 +150,8 @@ func TestSnatRules(t *testing.T) {
 			want: nftablesRules{
 				`ip saddr { 10.0.1.0/24 } tcp dport { 53 } accept comment "escape snat for dns proxy tcp"`,
 				`ip saddr { 10.0.1.0/24 } udp dport { 53 } accept comment "escape snat for dns proxy udp"`,
-				`ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat to jhash ip daddr . tcp sport mod 2 map { 0 : 185.0.0.2, 1 : 185.0.0.3 } random comment "snat for internet"`,
-				`ip saddr { 10.0.1.0/24 } oifname "vlan2" counter snat 100.0.0.2 random comment "snat for mpls"`,
+				`ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat to jhash ip daddr . tcp sport mod 2 map { 0 : 185.0.0.2, 1 : 185.0.0.3 } comment "snat for internet"`,
+				`ip saddr { 10.0.1.0/24 } oifname "vlan2" counter snat 100.0.0.2 comment "snat for mpls"`,
 			},
 		},
 		{
@@ -302,5 +302,35 @@ func TestSnatRules(t *testing.T) {
 				t.Errorf("snatRules() diff: %v", cmp.Diff(got, tt.want))
 			}
 		})
+	}
+}
+
+func TestResetRules(t *testing.T) {
+	network := func(id, networkType string, vrf int64, nat bool, prefixes ...string) firewallv2.FirewallNetwork {
+		return firewallv2.FirewallNetwork{NetworkID: &id, NetworkType: &networkType, Vrf: &vrf, Nat: &nat, Prefixes: prefixes}
+	}
+
+	fw := &firewallv2.Firewall{
+		Spec: firewallv2.FirewallSpec{
+			EgressRules: []firewallv2.EgressRuleSNAT{{NetworkID: "static", IPs: []string{"100.0.0.2"}}},
+		},
+		Status: firewallv2.FirewallStatus{
+			FirewallNetworks: []firewallv2.FirewallNetwork{
+				network("private", mn.PrivatePrimaryUnshared, 1, false, "10.0.1.0/24", "2001:db8::/64"),
+				network("internet", mn.External, 2, true, "185.0.0.0/24"),
+				network("static", mn.External, 3, true, "100.0.0.0/24"),
+				network("no-nat", mn.External, 4, false, "100.1.0.0/24"),
+				network("underlay", mn.Underlay, 0, false, "10.1.0.0/24"),
+			},
+		},
+	}
+
+	got := resetRules(New(fw, &firewallv1.ClusterwideNetworkPolicyList{}, &corev1.ServiceList{}, nil, logr.Discard(), nil, nil))
+	want := nftablesRules{
+		`ip saddr { 10.0.1.0/24 } oifname "vlan2" tcp flags & (syn | rst) == 0x0 ct state new counter reject with tcp reset comment "reset unknown connections to internet"`,
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("resetRules() diff: %v", diff)
 	}
 }

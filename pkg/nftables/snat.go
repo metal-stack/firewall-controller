@@ -15,8 +15,10 @@ type snatRule struct {
 	comment        string
 }
 
+// String returns the rule without the random flag: the source port is preserved if possible, so a firewall
+// that takes over adopts existing connections with the same port.
 func (s *snatRule) String() string {
-	return fmt.Sprintf(`ip saddr { %s } oifname "%s" counter snat %s random comment "%s"`, s.sourceNetworks, s.oifname, s.to, s.comment)
+	return fmt.Sprintf(`ip saddr { %s } oifname "%s" counter snat %s comment "%s"`, s.sourceNetworks, s.oifname, s.to, s.comment)
 }
 
 // snatRules generates the nftables rules for SNAT based on the firewall spec
@@ -120,4 +122,44 @@ func snatRules(f *Nftables) (nftablesRules, error) {
 	}
 
 	return uniqueSorted(rules), nil
+}
+
+// resetRules generates rules for outgoing connections that were established over another firewall with another IP.
+//
+// They cannot survive a failover, because the remote side does not know the new IP. Without the rules, they hang if the
+// remote side silently drops unknown packets. The rules must only match the node networks. Otherwise, they would also
+// reset incoming connections if a service sends the first packet after the failover.
+func resetRules(f *Nftables) nftablesRules {
+	if f.primaryPrivateNet == nil {
+		return nil
+	}
+
+	var sources []string
+	for _, prefix := range f.primaryPrivateNet.Prefixes {
+		if ip, _, err := net.ParseCIDR(prefix); err == nil && ip.To4() != nil {
+			sources = append(sources, prefix)
+		}
+	}
+	if len(sources) == 0 {
+		return nil
+	}
+
+	sharedIPs := map[string]bool{}
+	for _, rule := range f.firewall.Spec.EgressRules {
+		sharedIPs[rule.NetworkID] = true
+	}
+
+	var rules nftablesRules
+	for id, n := range f.networkMap {
+		if n.NetworkType == nil || *n.NetworkType != mn.External || n.Vrf == nil || n.Nat == nil || !*n.Nat || sharedIPs[id] {
+			continue
+		}
+
+		rules = append(rules, fmt.Sprintf(
+			`ip saddr { %s } oifname "vlan%d" tcp flags & (syn | rst) == 0x0 ct state new counter reject with tcp reset comment "reset unknown connections to %s"`,
+			strings.Join(sources, ", "), *n.Vrf, id,
+		))
+	}
+
+	return uniqueSorted(rules)
 }

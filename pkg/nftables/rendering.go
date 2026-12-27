@@ -20,6 +20,7 @@ type firewallRenderingData struct {
 	ForwardingRules    forwardingRules
 	RateLimitRules     nftablesRules
 	SnatRules          nftablesRules
+	ResetRules         nftablesRules
 	Sets               []dns.RenderIPSet
 	InternalPrefixes   string
 	PrivateVrfID       uint
@@ -94,6 +95,7 @@ func newFirewallRenderingData(f *Nftables) (*firewallRenderingData, error) {
 		},
 		RateLimitRules: rateLimitRules(f),
 		SnatRules:      snatRules,
+		ResetRules:     resetRules(f),
 		Sets:           sets,
 	}, nil
 }

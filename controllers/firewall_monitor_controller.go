@@ -9,6 +9,7 @@ import (
 	firewallv2 "github.com/metal-stack/firewall-controller-manager/api/v2"
 	firewallv1 "github.com/metal-stack/firewall-controller/v2/api/v1"
 	"github.com/metal-stack/firewall-controller/v2/pkg/collector"
+	"github.com/metal-stack/firewall-controller/v2/pkg/distance"
 	"github.com/metal-stack/firewall-controller/v2/pkg/suricata"
 	"github.com/metal-stack/v"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -30,6 +31,8 @@ type FirewallMonitorReconciler struct {
 
 	FirewallName string
 	Namespace    string
+
+	Distance *distance.Manager
 
 	IDSEnabled bool
 	Interval   time.Duration
@@ -62,6 +65,12 @@ func (r *FirewallMonitorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 // Reconcile updates the firewall monitor.
 func (r *FirewallMonitorReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	appliedDistance, ok := r.Distance.Applied()
+	if !ok {
+		// reporting an unknown distance could cause the firewall-controller-manager to move the traffic
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+
 	c := collector.NewNFTablesCollector(&r.Log)
 	ruleStats := c.CollectRuleStats()
 
@@ -117,8 +126,8 @@ func (r *FirewallMonitorReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 			ControllerVersion:       v.Version,
 			NftablesExporterVersion: "", // TODO
 			Updated:                 metav1.NewTime(now),
-			Distance:                0,
-			DistanceSupported:       false,
+			Distance:                appliedDistance,
+			DistanceSupported:       true,
 		}
 
 		if !r.seedUpdated.IsZero() {

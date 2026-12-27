@@ -27,6 +27,7 @@ import (
 	firewallv2 "github.com/metal-stack/firewall-controller-manager/api/v2"
 	"github.com/metal-stack/firewall-controller-manager/api/v2/helper"
 	firewallv1 "github.com/metal-stack/firewall-controller/v2/api/v1"
+	"github.com/metal-stack/firewall-controller/v2/pkg/distance"
 	"github.com/metal-stack/firewall-controller/v2/pkg/network"
 	"github.com/metal-stack/firewall-controller/v2/pkg/updater"
 )
@@ -52,6 +53,7 @@ type FirewallReconciler struct {
 	SeedUpdatedFunc func()
 
 	FrrVersion *semver.Version
+	Distance   *distance.Manager
 }
 
 const (
@@ -110,7 +112,12 @@ func (r *FirewallReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 
 	var errs []error
 
-	changed, err := network.ReconcileNetwork(ctx, r.Log, f, allocation, r.FrrVersion)
+	var changed bool
+	err = r.Distance.Assign(ctx, f.Distance, func(ctx context.Context, distance firewallv2.FirewallDistance, forceReload bool) error {
+		var err error
+		changed, err = network.ReconcileNetwork(ctx, r.Log, allocation, r.FrrVersion, distance, forceReload)
+		return err
+	})
 	if changed && err == nil {
 		r.recordFirewallEvent(f, corev1.EventTypeNormal, "Network settings", "reconciliation succeeded (frr.conf)")
 	} else if changed && err != nil {

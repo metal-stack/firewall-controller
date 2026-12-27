@@ -20,13 +20,18 @@ const (
 
 // ReconcileNetwork reconciles the network settings for a firewall
 // Changes both the FRR-Configuration and Nftable rules when network prefixes or FRR template changes
-func ReconcileNetwork(ctx context.Context, log logr.Logger, f *firewallv2.Firewall, allocation *apiv2.MachineAllocation, frrVersion *semver.Version) (bool, error) {
+func ReconcileNetwork(ctx context.Context, log logr.Logger, allocation *apiv2.MachineAllocation, frrVersion *semver.Version, distance firewallv2.FirewallDistance, forceReload bool) (bool, error) {
 	changed, err := frr.Render(ctx, &frr.Config{
-		Log:        slog.New(logr.ToSlogHandler(log)),
-		Reload:     true,
-		Validate:   true,
-		Network:    osnet.New(allocation),
-		FRRVersion: frrVersion,
+		Log:         slog.New(logr.ToSlogHandler(log)),
+		Reload:      true,
+		ForceReload: forceReload,
+		Validate:    true,
+		Network:     osnet.New(allocation),
+		FRRVersion:  frrVersion,
+
+		Distance: uint8(distance),
+		// the health and the distance are unknown after a reboot
+		WriteBootConfig: true,
 	})
 	if err != nil {
 		return changed, fmt.Errorf("error during network reconciliation: %w", err)

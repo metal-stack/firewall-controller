@@ -54,6 +54,9 @@ table inet firewall {
 		# state dependent rules
 		ct state established,related counter accept comment "accept established connections"
 		ct state invalid counter drop comment "drop packets with invalid ct state"
+		{{- range .ResetRules }}
+		{{ . }}
+		{{- end }}
 
 		# icmp
 		ip protocol icmp icmp type echo-request limit rate over 10/second burst 4 packets counter drop comment "drop ping floods"

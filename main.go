@@ -29,6 +29,7 @@ import (
 
 	firewallv1 "github.com/metal-stack/firewall-controller/v2/api/v1"
 	"github.com/metal-stack/firewall-controller/v2/controllers"
+	"github.com/metal-stack/firewall-controller/v2/pkg/distance"
 	"github.com/metal-stack/firewall-controller/v2/pkg/frr"
 	"github.com/metal-stack/firewall-controller/v2/pkg/sysctl"
 	"github.com/metal-stack/firewall-controller/v2/pkg/updater"
@@ -217,11 +218,18 @@ func main() {
 		panic(err)
 	}
 
+	distanceManager := distance.New(ctrl.Log.WithName("distance"), distance.Check)
+	if err := seedMgr.Add(distanceManager); err != nil {
+		l.Error("unable to add distance manager", "error", err)
+		panic(err)
+	}
+
 	fwmReconciler := &controllers.FirewallMonitorReconciler{
 		ShootClient:  shootMgr.GetClient(),
 		Log:          ctrl.Log.WithName("controllers").WithName("FirewallMonitorReconciler"),
 		Recorder:     shootMgr.GetEventRecorderFor("FirewallMonitorController"), // nolint:staticcheck
 		IDSEnabled:   enableIDS,
+		Distance:     distanceManager,
 		FirewallName: firewallName,
 		Namespace:    firewallv2.FirewallShootNamespace,
 	}
@@ -248,6 +256,7 @@ func main() {
 		SeedUpdatedFunc: fwmReconciler.SeedUpdated,
 		TokenUpdater:    accessTokenUpdater,
 		FrrVersion:      frrVersion,
+		Distance:        distanceManager,
 	}).SetupWithManager(seedMgr); err != nil {
 		l.Error("unable to create firewall controller", "error", err)
 		panic(err)

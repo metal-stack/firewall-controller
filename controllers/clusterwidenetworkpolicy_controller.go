@@ -117,6 +117,13 @@ func (r *ClusterwideNetworkPolicyReconciler) Reconcile(ctx context.Context, _ ct
 		return ctrl.Result{}, err
 	}
 
+	if r.DnsProxy != nil {
+		if err := r.DnsProxy.SyncState(); err != nil {
+			// the rules can still be applied with the own entries
+			r.Log.Error(err, "unable to sync dns entries of other firewalls")
+		}
+	}
+
 	updated, err := nft.Apply()
 	if err != nil {
 		return ctrl.Result{}, err
