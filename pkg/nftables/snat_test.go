@@ -328,6 +328,7 @@ func TestResetRules(t *testing.T) {
 	got := resetRules(New(fw, &firewallv1.ClusterwideNetworkPolicyList{}, &corev1.ServiceList{}, nil, logr.Discard(), nil, nil))
 	want := nftablesRules{
 		`ip saddr { 10.0.1.0/24 } oifname "vlan2" tcp flags & (syn | rst) == 0x0 ct state new counter reject with tcp reset comment "reset unknown connections to internet"`,
+		`ip6 saddr { 2001:db8::/64 } oifname "vlan2" tcp flags & (syn | rst) == 0x0 ct state new counter reject with tcp reset comment "reset unknown connections to internet"`,
 	}
 
 	if diff := cmp.Diff(want, got); diff != "" {

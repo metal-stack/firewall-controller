@@ -134,14 +134,11 @@ func resetRules(f *Nftables) nftablesRules {
 		return nil
 	}
 
-	var sources []string
+	sources := map[string][]string{}
 	for _, prefix := range f.primaryPrivateNet.Prefixes {
-		if ip, _, err := net.ParseCIDR(prefix); err == nil && ip.To4() != nil {
-			sources = append(sources, prefix)
+		if ip, _, err := net.ParseCIDR(prefix); err == nil {
+			sources[addressFamily(ip)] = append(sources[addressFamily(ip)], prefix)
 		}
-	}
-	if len(sources) == 0 {
-		return nil
 	}
 
 	sharedIPs := map[string]bool{}
@@ -155,10 +152,16 @@ func resetRules(f *Nftables) nftablesRules {
 			continue
 		}
 
-		rules = append(rules, fmt.Sprintf(
-			`ip saddr { %s } oifname "vlan%d" tcp flags & (syn | rst) == 0x0 ct state new counter reject with tcp reset comment "reset unknown connections to %s"`,
-			strings.Join(sources, ", "), *n.Vrf, id,
-		))
+		for _, family := range addressFamilies {
+			if len(sources[family]) == 0 {
+				continue
+			}
+
+			rules = append(rules, fmt.Sprintf(
+				`%s saddr { %s } oifname "vlan%d" tcp flags & (syn | rst) == 0x0 ct state new counter reject with tcp reset comment "reset unknown connections to %s"`,
+				family, strings.Join(sources[family], ", "), *n.Vrf, id,
+			))
+		}
 	}
 
 	return uniqueSorted(rules)
