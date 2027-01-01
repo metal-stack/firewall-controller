@@ -12,13 +12,16 @@ type snatRule struct {
 	sourceNetworks string
 	oifname        string
 	to             string
+	random         bool
 	comment        string
 }
 
-// String returns the rule without the random flag: the source port is preserved if possible, so a firewall
-// that takes over adopts existing connections with the same port.
 func (s *snatRule) String() string {
-	return fmt.Sprintf(`ip saddr { %s } oifname "%s" counter snat %s comment "%s"`, s.sourceNetworks, s.oifname, s.to, s.comment)
+	to := s.to
+	if s.random {
+		to += " random"
+	}
+	return fmt.Sprintf(`ip saddr { %s } oifname "%s" counter snat %s comment "%s"`, s.sourceNetworks, s.oifname, to, s.comment)
 }
 
 // addressFamilies are the nftables keywords for the address families, in the order of the generated rules.
@@ -118,6 +121,9 @@ func snatRules(f *Nftables) (nftablesRules, error) {
 			sourceNetworks: sourceNetworks,
 			oifname:        fmt.Sprintf("vlan%d", *n.Vrf),
 			to:             to,
+			// Random source ports prevent that many nodes reuse the same port for the same backend too early, see #180.
+			// With a standby, the port has to be preserved instead. Otherwise, the standby cannot adopt the connection.
+			random: !hasStandby(f),
 		}
 		rules = append(rules, snatRule.String())
 	}
@@ -134,12 +140,18 @@ func snatRules(f *Nftables) (nftablesRules, error) {
 	return uniqueSorted(rules), nil
 }
 
+// hasStandby returns true if another firewall of the cluster takes over in case of a failure.
+func hasStandby(f *Nftables) bool {
+	return f.firewall.Replicas > 1
+}
+
 // resetRules generates rules for outgoing connections that were established over another firewall with another IP.
 //
 // They cannot survive a failover, because the remote side does not know the new IP. Without the rules, they hang if the
 // remote side silently drops unknown packets. The rules must only match the node networks. Otherwise, they would also
 // reset incoming connections if a service sends the first packet after the failover.
 //
+// With egress rules, connections only survive if there is a standby, because otherwise the source ports are random.
 // IPv6 connections are always affected: the base rules masquerade them with the IP of the firewall, and egress rules
 // only support IPv4.
 func resetRules(f *Nftables) nftablesRules {
@@ -170,7 +182,7 @@ func resetRules(f *Nftables) nftablesRules {
 		}
 
 		for _, family := range addressFamilies {
-			if len(sources[family]) == 0 || (family == "ip" && sharedIPv4[id]) {
+			if len(sources[family]) == 0 || (family == "ip" && sharedIPv4[id] && hasStandby(f)) {
 				continue
 			}
 
