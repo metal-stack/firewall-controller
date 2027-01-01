@@ -99,6 +99,30 @@ func TestManager(t *testing.T) {
 	requireApplied(0)
 }
 
+func TestManager_RetryWithSameDistance(t *testing.T) {
+	var (
+		forced   []bool
+		applyErr error
+		m        = New(logr.Discard(), func() error { return nil }, func() string { return "" })
+		apply    = func(_ context.Context, _ firewallv2.FirewallDistance, force bool) error {
+			forced = append(forced, force)
+			return applyErr
+		}
+	)
+
+	require.NoError(t, m.Assign(t.Context(), 1, apply))
+
+	// the distance step has changed, but the reload fails
+	applyErr = errors.New("frr reload failed")
+	require.Error(t, m.Assign(t.Context(), 1, apply))
+
+	applyErr = nil
+	m.runCheck(t.Context())
+	m.runCheck(t.Context())
+
+	require.Equal(t, []bool{true, false, true}, forced, "a failed attempt must be repeated once with a forced reload")
+}
+
 func TestManager_RestartOfController(t *testing.T) {
 	var configured []firewallv2.FirewallDistance
 

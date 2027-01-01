@@ -47,9 +47,11 @@ type (
 		applied  *firewallv2.FirewallDistance
 		// appliedConfig is the routing configuration after the last attempt to apply a distance
 		appliedConfig string
-		healthy       *bool
-		failures      int
-		successes     int
+		// retry is true if the last attempt has failed. The configuration may already be written, but not loaded.
+		retry     bool
+		healthy   *bool
+		failures  int
+		successes int
 	}
 )
 
@@ -148,8 +150,7 @@ func (m *Manager) runCheck(ctx context.Context) {
 		m.healthy = new(true)
 	}
 
-	// this also retries if applying the distance has failed before
-	if m.applied != nil && *m.applied == m.desired() {
+	if !m.retry && m.applied != nil && *m.applied == m.desired() {
 		return
 	}
 
@@ -169,11 +170,12 @@ func (m *Manager) desired() firewallv2.FirewallDistance {
 func (m *Manager) applyLocked(ctx context.Context) error {
 	var (
 		distance = m.desired()
-		force    = m.applied == nil || *m.applied != distance
+		force    = m.retry || m.applied == nil || *m.applied != distance
 	)
 
 	err := m.apply(ctx, distance, force)
 	m.appliedConfig = m.config()
+	m.retry = err != nil
 	if err != nil {
 		return err
 	}

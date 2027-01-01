@@ -113,9 +113,9 @@ func (r *FirewallReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	var errs []error
 
 	var changed bool
-	err = r.Distance.Assign(ctx, f.Distance, func(ctx context.Context, distance firewallv2.FirewallDistance, forceReload bool) error {
+	err = r.Distance.Assign(ctx, f.Distance, func(ctx context.Context, assigned firewallv2.FirewallDistance, forceReload bool) error {
 		var err error
-		changed, err = network.ReconcileNetwork(ctx, r.Log, allocation, r.FrrVersion, distance, forceReload)
+		changed, err = network.ReconcileNetwork(ctx, r.Log, allocation, r.FrrVersion, distance.Hops(assigned, f.Spec.DistanceStep), forceReload)
 		return err
 	})
 	if changed && err == nil {
