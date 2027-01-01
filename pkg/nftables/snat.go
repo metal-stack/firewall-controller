@@ -21,6 +21,16 @@ func (s *snatRule) String() string {
 	return fmt.Sprintf(`ip saddr { %s } oifname "%s" counter snat %s comment "%s"`, s.sourceNetworks, s.oifname, s.to, s.comment)
 }
 
+// addressFamilies are the nftables keywords for the address families, in the order of the generated rules.
+var addressFamilies = []string{"ip", "ip6"}
+
+func addressFamily(ip net.IP) string {
+	if ip.To4() != nil {
+		return "ip"
+	}
+	return "ip6"
+}
+
 // snatRules generates the nftables rules for SNAT based on the firewall spec
 func snatRules(f *Nftables) (nftablesRules, error) {
 	if f.primaryPrivateNet == nil {
@@ -129,6 +139,9 @@ func snatRules(f *Nftables) (nftablesRules, error) {
 // They cannot survive a failover, because the remote side does not know the new IP. Without the rules, they hang if the
 // remote side silently drops unknown packets. The rules must only match the node networks. Otherwise, they would also
 // reset incoming connections if a service sends the first packet after the failover.
+//
+// IPv6 connections are always affected: the base rules masquerade them with the IP of the firewall, and egress rules
+// only support IPv4.
 func resetRules(f *Nftables) nftablesRules {
 	if f.primaryPrivateNet == nil {
 		return nil
@@ -141,19 +154,23 @@ func resetRules(f *Nftables) nftablesRules {
 		}
 	}
 
-	sharedIPs := map[string]bool{}
+	sharedIPv4 := map[string]bool{}
 	for _, rule := range f.firewall.Spec.EgressRules {
-		sharedIPs[rule.NetworkID] = true
+		for _, i := range rule.IPs {
+			if ip := net.ParseIP(i); ip != nil && ip.To4() != nil {
+				sharedIPv4[rule.NetworkID] = true
+			}
+		}
 	}
 
 	var rules nftablesRules
 	for id, n := range f.networkMap {
-		if n.NetworkType == nil || *n.NetworkType != mn.External || n.Vrf == nil || n.Nat == nil || !*n.Nat || sharedIPs[id] {
+		if n.NetworkType == nil || *n.NetworkType != mn.External || n.Vrf == nil || n.Nat == nil || !*n.Nat {
 			continue
 		}
 
 		for _, family := range addressFamilies {
-			if len(sources[family]) == 0 {
+			if len(sources[family]) == 0 || (family == "ip" && sharedIPv4[id]) {
 				continue
 			}
 
