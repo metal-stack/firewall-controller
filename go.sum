@@ -139,8 +139,8 @@ github.com/mdlayher/socket v0.8.0 h1:1lIVvHAs3sT623kPkPDa+I0nLVusskwnpWzp6ZUcNyc
 github.com/mdlayher/socket v0.8.0/go.mod h1:EhNb63aXqexVoTJDblxvDOSuIGIJinC4H5ZktnaJ6Rk=
 github.com/metal-stack/api v0.13.0 h1:0/6kVXaXQAcdvFD0PQWbXaIjWR158igf+2kUbkwIs8U=
 github.com/metal-stack/api v0.13.0/go.mod h1:y7WL2dHLInBiZRKhHzkzu+HwGemOQhv4UD646SLI0mo=
-github.com/metal-stack/firewall-controller-manager v0.6.3-0.20270101220045-74d3927aba6e h1:+oY7QRlfV4FTb57Dvl9KgKm872Dupix3Pe4PzyDpjno=
-github.com/metal-stack/firewall-controller-manager v0.6.3-0.20270101220045-74d3927aba6e/go.mod h1:sYlFUCZDo1l60edNKAGzJ2PmligSwC5942ucY7b7F/Q=
+github.com/metal-stack/firewall-controller-manager v0.6.3-0.20270101221333-0e070d2edbb1 h1:ybdyDzWL6YFlaRLHhpvpifMxt+rEBgDlWt76iaIEVfI=
+github.com/metal-stack/firewall-controller-manager v0.6.3-0.20270101221333-0e070d2edbb1/go.mod h1:sYlFUCZDo1l60edNKAGzJ2PmligSwC5942ucY7b7F/Q=
 github.com/metal-stack/metal-lib v0.26.4 h1:Qg+JorX0AgQCkrCK07wvstGEoRcm/Y97E2UG5ZBAXjo=
 github.com/metal-stack/metal-lib v0.26.4/go.mod h1:cNXjPBs8SFnjqfBobuSbm5mDk6E/jS8PVeIOrV/7POE=
 github.com/metal-stack/os-installer v0.3.6-0.20270101220045-decb5e826603 h1:PyUBRTQ/rFjyhCzGgvngo/M2gCjAMH+/Ky27CkQmZ+Q=

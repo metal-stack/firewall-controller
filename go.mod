@@ -11,7 +11,7 @@ require (
 	github.com/google/nftables v0.3.0
 	github.com/ks2211/go-suricata v0.0.0-20200823200910-986ce1470707
 	github.com/metal-stack/api v0.13.0
-	github.com/metal-stack/firewall-controller-manager v0.6.3-0.20270101220045-74d3927aba6e
+	github.com/metal-stack/firewall-controller-manager v0.6.3-0.20270101221333-0e070d2edbb1
 	github.com/metal-stack/metal-lib v0.26.4
 	github.com/metal-stack/os-installer v0.3.6-0.20270101220045-decb5e826603
 	github.com/metal-stack/v v1.0.3
