@@ -155,6 +155,96 @@ func TestSnatRules(t *testing.T) {
 			},
 		},
 		{
+			name: "dual-stack node network",
+			input: firewallv2.Firewall{
+				Spec: firewallv2.FirewallSpec{
+					EgressRules: []firewallv2.EgressRuleSNAT{
+						{
+							NetworkID: "internet",
+							IPs:       []string{"2001:db8:1::2", "185.0.0.2", "185.0.0.3"},
+						}, {
+							NetworkID: "mpls",
+							IPs:       []string{"2001:db8:2::2"},
+						},
+					},
+				},
+				Status: firewallv2.FirewallStatus{
+					FirewallNetworks: []firewallv2.FirewallNetwork{
+						{
+							NetworkID:   &private,
+							Prefixes:    []string{"10.0.1.0/24", "2001:db8::/96"},
+							IPs:         []string{"10.0.1.1", "2001:db8::1"},
+							NetworkType: &privatePrimary,
+						},
+						{
+							NetworkID:   &internet,
+							Prefixes:    []string{"185.0.0.0/24", "2001:db8:1::/64"},
+							IPs:         []string{"185.0.0.1"},
+							Vrf:         &vrf1,
+							NetworkType: &external,
+						},
+						{
+							NetworkID:   &mpls,
+							Prefixes:    []string{"100.0.0.0/24", "2001:db8:2::/64"},
+							IPs:         []string{"100.0.0.1"},
+							Vrf:         &vrf2,
+							NetworkType: &external,
+						},
+					},
+				},
+			},
+			cwnps: firewallv1.ClusterwideNetworkPolicyList{
+				Items: []firewallv1.ClusterwideNetworkPolicy{
+					{
+						Spec: firewallv1.PolicySpec{
+							Egress: []firewallv1.EgressRule{
+								{
+									ToFQDNs: []firewallv1.FQDNSelector{{MatchName: "test.com"}},
+								},
+							},
+						},
+					},
+				},
+			},
+			want: nftablesRules{
+				`ip saddr { 10.0.1.0/24 } tcp dport { 53 } accept comment "escape snat for dns proxy tcp"`,
+				`ip saddr { 10.0.1.0/24 } udp dport { 53 } accept comment "escape snat for dns proxy udp"`,
+				`ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat to jhash ip daddr . tcp sport mod 2 map { 0 : 185.0.0.2, 1 : 185.0.0.3 } random comment "snat for internet"`,
+			},
+		},
+		{
+			name: "ipv6-only node network",
+			input: firewallv2.Firewall{
+				Spec: firewallv2.FirewallSpec{
+					EgressRules: []firewallv2.EgressRuleSNAT{
+						{
+							NetworkID: "internet",
+							IPs:       []string{"185.0.0.2"},
+						},
+					},
+				},
+				Status: firewallv2.FirewallStatus{
+					FirewallNetworks: []firewallv2.FirewallNetwork{
+						{
+							NetworkID:   &private,
+							Prefixes:    []string{"2001:db8::/96"},
+							IPs:         []string{"2001:db8::1"},
+							NetworkType: &privatePrimary,
+						},
+						{
+							NetworkID:   &internet,
+							Prefixes:    []string{"185.0.0.0/24"},
+							IPs:         []string{"185.0.0.1"},
+							Vrf:         &vrf1,
+							NetworkType: &external,
+						},
+					},
+				},
+			},
+			cwnps: firewallv1.ClusterwideNetworkPolicyList{},
+			want:  nftablesRules{},
+		},
+		{
 			name: "empty snat rules",
 			input: firewallv2.Firewall{
 				Spec: firewallv2.FirewallSpec{
