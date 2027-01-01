@@ -139,12 +139,12 @@ github.com/mdlayher/socket v0.8.0 h1:1lIVvHAs3sT623kPkPDa+I0nLVusskwnpWzp6ZUcNyc
 github.com/mdlayher/socket v0.8.0/go.mod h1:EhNb63aXqexVoTJDblxvDOSuIGIJinC4H5ZktnaJ6Rk=
 github.com/metal-stack/api v0.13.0 h1:0/6kVXaXQAcdvFD0PQWbXaIjWR158igf+2kUbkwIs8U=
 github.com/metal-stack/api v0.13.0/go.mod h1:y7WL2dHLInBiZRKhHzkzu+HwGemOQhv4UD646SLI0mo=
-github.com/metal-stack/firewall-controller-manager v0.6.2 h1:QgL4sFqwZ8PYAOddN0V5o4/N+0zyF1ycWMyp9Yw9hL0=
-github.com/metal-stack/firewall-controller-manager v0.6.2/go.mod h1:sYlFUCZDo1l60edNKAGzJ2PmligSwC5942ucY7b7F/Q=
+github.com/metal-stack/firewall-controller-manager v0.6.3-0.20270101220045-74d3927aba6e h1:+oY7QRlfV4FTb57Dvl9KgKm872Dupix3Pe4PzyDpjno=
+github.com/metal-stack/firewall-controller-manager v0.6.3-0.20270101220045-74d3927aba6e/go.mod h1:sYlFUCZDo1l60edNKAGzJ2PmligSwC5942ucY7b7F/Q=
 github.com/metal-stack/metal-lib v0.26.4 h1:Qg+JorX0AgQCkrCK07wvstGEoRcm/Y97E2UG5ZBAXjo=
 github.com/metal-stack/metal-lib v0.26.4/go.mod h1:cNXjPBs8SFnjqfBobuSbm5mDk6E/jS8PVeIOrV/7POE=
-github.com/metal-stack/os-installer v0.3.6-0.20261227210912-6812fdb2a1b6 h1:7chbdq5t/8Fg/CnbM99hTMQ1IeLT3+AS16UOcBkjTa0=
-github.com/metal-stack/os-installer v0.3.6-0.20261227210912-6812fdb2a1b6/go.mod h1:wX527/mVdR+BEWXIuSkAPsPKMLNijdtJOmVDJewXFZ8=
+github.com/metal-stack/os-installer v0.3.6-0.20270101220045-decb5e826603 h1:PyUBRTQ/rFjyhCzGgvngo/M2gCjAMH+/Ky27CkQmZ+Q=
+github.com/metal-stack/os-installer v0.3.6-0.20270101220045-decb5e826603/go.mod h1:wX527/mVdR+BEWXIuSkAPsPKMLNijdtJOmVDJewXFZ8=
 github.com/metal-stack/v v1.0.3 h1:Sh2oBlnxrCUD+mVpzfC8HiqL045YWkxs0gpTvkjppqs=
 github.com/metal-stack/v v1.0.3/go.mod h1:YTahEu7/ishwpYKnp/VaW/7nf8+PInogkfGwLcGPdXg=
 github.com/miekg/dns v1.1.73 h1:uhT8nJxmTrPJYClxVxTCX+CVn6qnzSiybRk72Z6DgrE=
