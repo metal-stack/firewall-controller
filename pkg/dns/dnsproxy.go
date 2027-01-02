@@ -122,6 +122,11 @@ func (p *DNSProxy) Stop() {
 	p.cancelFunc()
 }
 
+// SyncState adds the DNS entries that were stored by other firewalls of the cluster.
+func (p *DNSProxy) SyncState() error {
+	return p.cache.syncStateFromConfigmap()
+}
+
 func (p *DNSProxy) UpdateDNSServerAddr(addr string) error {
 	if err := p.handler.UpdateDNSServerAddr(addr); err != nil {
 		return fmt.Errorf("failed to update DNS server address: %w", err)

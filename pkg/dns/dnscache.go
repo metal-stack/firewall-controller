@@ -21,6 +21,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/uuid"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
@@ -43,6 +44,8 @@ const (
 	fqdnStateConfigmapName = "fqdnstate"
 	fqdnStateNamespace     = firewallv1.ClusterwideNetworkPolicyNamespace
 	fqdnStateConfigmapKey  = "state"
+
+	fqdnStateWriterAnnotation = "firewall.metal-stack.io/fqdnstate-writer"
 )
 
 // RenderIPSet stores set info for rendering
@@ -123,6 +126,9 @@ type DNSCache struct {
 	ctx           context.Context
 	ipv4Enabled   bool
 	ipv6Enabled   bool
+
+	// writerID identifies this process as the last writer of the state configmap
+	writerID string
 }
 
 func newDNSCache(ctx context.Context, dns string, ipv4Enabled, ipv6Enabled bool, shootClient client.Client, log logr.Logger) (*DNSCache, error) {
@@ -131,6 +137,7 @@ func newDNSCache(ctx context.Context, dns string, ipv4Enabled, ipv6Enabled bool,
 		fqdnToEntry:   map[string]cacheEntry{},
 		setNames:      map[string]struct{}{},
 		dnsServerAddr: dns,
+		writerID:      string(uuid.NewUUID()),
 		shootClient:   shootClient,
 		ctx:           ctx,
 		ipv4Enabled:   ipv4Enabled,
@@ -167,29 +174,93 @@ func newDNSCache(ctx context.Context, dns string, ipv4Enabled, ipv6Enabled bool,
 	return &c, nil
 }
 
-// writeStateToConfigmap writes the whole DNS cache to the state configmap
-func (c *DNSCache) writeStateToConfigmap() error {
-	c.RLock()
-	s, err := yaml.Marshal(c.fqdnToEntry)
-	c.RUnlock()
-	if err != nil {
-		return err
+// syncStateFromConfigmap adds the entries that other firewalls have stored in the state configmap.
+//
+// Only the firewall that forwards the traffic sees the DNS queries of the cluster. The others need its entries
+// in order to accept the traffic to these addresses after a failover.
+func (c *DNSCache) syncStateFromConfigmap() error {
+	ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
+	defer cancel()
+
+	cm := &v1.ConfigMap{}
+	if err := c.shootClient.Get(ctx, types.NamespacedName{Name: fqdnStateConfigmapName, Namespace: fqdnStateNamespace}, cm); err != nil {
+		return client.IgnoreNotFound(err)
 	}
 
+	return c.mergeState(cm)
+}
+
+// mergeState adds all entries of the configmap which are not expired. If an address is already known, the later expiration time wins.
+func (c *DNSCache) mergeState(cm *v1.ConfigMap) error {
+	if cm.Data[fqdnStateConfigmapKey] == "" {
+		return nil
+	}
+
+	stored := map[string]cacheEntry{}
+	if err := yaml.UnmarshalStrict([]byte(cm.Data[fqdnStateConfigmapKey]), &stored); err != nil {
+		return fmt.Errorf("unable to unmarshal fqdnstate: %w", err)
+	}
+
+	c.Lock()
+	defer c.Unlock()
+
+	for fqdn, other := range stored {
+		entry := c.fqdnToEntry[fqdn]
+		entry.IPv4 = c.mergeIPEntry(entry.IPv4, other.IPv4)
+		entry.IPv6 = c.mergeIPEntry(entry.IPv6, other.IPv6)
+
+		if entry.IPv4 != nil || entry.IPv6 != nil {
+			c.fqdnToEntry[fqdn] = entry
+		}
+	}
+
+	return nil
+}
+
+func (c *DNSCache) mergeIPEntry(own, other *iPEntry) *iPEntry {
+	if other == nil {
+		return own
+	}
+
+	for ip, expirationTime := range other.IPs {
+		if expirationTime.Before(time.Now()) {
+			continue
+		}
+
+		if own == nil {
+			own = newIPEntry(other.SetName)
+			c.setNames[other.SetName] = struct{}{}
+		}
+
+		if expirationTime.After(own.IPs[ip]) {
+			own.IPs[ip] = expirationTime
+		}
+	}
+
+	if own == nil {
+		return nil
+	}
+
+	// a firewall without traffic does not see any DNS responses, which would remove its expired addresses
+	for ip, expirationTime := range own.IPs {
+		if _, ok := other.IPs[ip]; !ok && expirationTime.Before(time.Now()) {
+			delete(own.IPs, ip)
+		}
+	}
+
+	return own
+}
+
+// writeStateToConfigmap writes the whole DNS cache to the state configmap
+func (c *DNSCache) writeStateToConfigmap() error {
 	var (
 		cm = &v1.ConfigMap{
 			Name:      fqdnStateConfigmapName,
 			Namespace: fqdnStateNamespace,
 		}
 
-		data = map[string]string{
-			fqdnStateConfigmapKey: string(s),
-		}
-
 		debugLog = c.log.V(4).WithValues("namespace", cm.Namespace, "name", cm.Name)
 	)
-
-	debugLog.Info("DEBUG writing cache to configmap", "fqdnToEntry", string(s))
 
 	debugLog.Info("DEBUG looking for configmap")
 
@@ -198,15 +269,37 @@ func (c *DNSCache) writeStateToConfigmap() error {
 		cancel()
 	}()
 
-	err = c.shootClient.Get(ctxWithTimeout, client.ObjectKeyFromObject(cm), cm)
+	err := c.shootClient.Get(ctxWithTimeout, client.ObjectKeyFromObject(cm), cm)
 	if err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
+
+	// other firewalls may have stored entries in the meantime, which must not get lost
+	// if this process was the last writer, there is nothing to merge because of the optimistic locking.
+	if cm.Annotations[fqdnStateWriterAnnotation] != c.writerID {
+		if mergeErr := c.mergeState(cm); mergeErr != nil {
+			c.log.Error(mergeErr, "ignoring content of fqdnstate configmap")
+		}
+	}
+
+	c.RLock()
+	s, marshalErr := yaml.Marshal(c.fqdnToEntry)
+	c.RUnlock()
+	if marshalErr != nil {
+		return marshalErr
+	}
+
+	data := map[string]string{
+		fqdnStateConfigmapKey: string(s),
+	}
+
+	debugLog.Info("DEBUG writing cache to configmap", "fqdnToEntry", string(s))
 
 	if apierrors.IsNotFound(err) {
 		debugLog.Info("DEBUG configmap not found, trying to create configmap")
 
 		cm.Data = data
+		metav1.SetMetaDataAnnotation(&cm.ObjectMeta, fqdnStateWriterAnnotation, c.writerID)
 
 		err = c.shootClient.Create(ctxWithTimeout, cm)
 		if err != nil {
@@ -218,6 +311,7 @@ func (c *DNSCache) writeStateToConfigmap() error {
 
 	if !reflect.DeepEqual(cm.Data, data) {
 		cm.Data = data
+		metav1.SetMetaDataAnnotation(&cm.ObjectMeta, fqdnStateWriterAnnotation, c.writerID)
 
 		err = c.shootClient.Update(ctxWithTimeout, cm)
 		if err != nil {

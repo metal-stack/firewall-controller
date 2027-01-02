@@ -14,6 +14,7 @@ import (
 	firewallv1 "github.com/metal-stack/firewall-controller/v2/api/v1"
 	dnsgo "github.com/miekg/dns"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/uuid"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -245,6 +246,7 @@ func newTestDNSCache(entries map[string]cacheEntry) *DNSCache {
 		fqdnToEntry:   entries,
 		setNames:      make(map[string]struct{}),
 		dnsServerAddr: "127.0.0.1:53",
+		writerID:      string(uuid.NewUUID()),
 		ctx:           context.Background(),
 		shootClient:   fake.NewClientBuilder().Build(),
 		ipv4Enabled:   true,
@@ -474,4 +476,73 @@ func TestRace_ConcurrentMultipleReaders(t *testing.T) {
 
 	close(start)
 	wg.Wait()
+}
+
+func TestSyncStateBetweenFirewalls(t *testing.T) {
+	var (
+		shoot   = fake.NewClientBuilder().Build()
+		now     = time.Now()
+		later   = now.Add(10 * time.Minute)
+		earlier = now.Add(5 * time.Minute)
+		expired = now.Add(-time.Minute)
+
+		cacheWith = func(entries map[string]map[string]time.Time) *DNSCache {
+			c := newTestDNSCache(map[string]cacheEntry{})
+			c.shootClient = shoot
+			for fqdn, ips := range entries {
+				c.fqdnToEntry[fqdn] = cacheEntry{IPv4: &iPEntry{SetName: "set-" + fqdn, IPs: ips}}
+			}
+			return c
+		}
+		ipsOf = func(c *DNSCache, fqdn string) map[string]time.Time {
+			if e := c.fqdnToEntry[fqdn].IPv4; e != nil {
+				return e.IPs
+			}
+			return nil
+		}
+	)
+
+	active := cacheWith(map[string]map[string]time.Time{
+		"a.": {"10.0.0.1": later, "10.0.0.9": expired},
+		"b.": {"10.0.0.2": later},
+	})
+	standby := cacheWith(map[string]map[string]time.Time{
+		"a.": {"10.0.0.1": earlier, "10.0.0.8": expired},
+		"c.": {"10.0.0.3": later},
+	})
+
+	if err := standby.syncStateFromConfigmap(); err != nil {
+		t.Fatalf("a missing configmap must not be an error: %v", err)
+	}
+	if err := active.writeStateToConfigmap(); err != nil {
+		t.Fatal(err)
+	}
+	if err := standby.syncStateFromConfigmap(); err != nil {
+		t.Fatal(err)
+	}
+
+	for fqdn, want := range map[string]map[string]time.Time{
+		"a.": {"10.0.0.1": later},
+		"b.": {"10.0.0.2": later},
+		"c.": {"10.0.0.3": later},
+	} {
+		if diff := cmp.Diff(want, ipsOf(standby, fqdn)); diff != "" {
+			t.Errorf("%s diff = %s", fqdn, diff)
+		}
+	}
+	if got := standby.fqdnToEntry["b."].IPv4.SetName; got != "set-b." {
+		t.Errorf("unexpected set name %q", got)
+	}
+
+	// after a failover, the former standby writes. entries of the other firewall must not get lost
+	fresh := cacheWith(map[string]map[string]time.Time{"d.": {"10.0.0.4": later}})
+	if err := fresh.writeStateToConfigmap(); err != nil {
+		t.Fatal(err)
+	}
+	if err := standby.syncStateFromConfigmap(); err != nil {
+		t.Fatal(err)
+	}
+	if len(ipsOf(standby, "d.")) != 1 || len(ipsOf(fresh, "b.")) != 1 {
+		t.Errorf("entries got lost")
+	}
 }
