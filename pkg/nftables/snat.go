@@ -24,16 +24,6 @@ func (s *snatRule) String() string {
 	return fmt.Sprintf(`ip saddr { %s } oifname "%s" counter snat %s comment "%s"`, s.sourceNetworks, s.oifname, to, s.comment)
 }
 
-// addressFamilies are the nftables keywords for the address families, in the order of the generated rules.
-var addressFamilies = []string{"ip", "ip6"}
-
-func addressFamily(ip net.IP) string {
-	if ip.To4() != nil {
-		return "ip"
-	}
-	return "ip6"
-}
-
 // snatRules generates the nftables rules for SNAT based on the firewall spec
 func snatRules(f *Nftables) (nftablesRules, error) {
 	if f.primaryPrivateNet == nil {
@@ -152,25 +142,27 @@ func hasStandby(f *Nftables) bool {
 // reset incoming connections if a service sends the first packet after the failover.
 //
 // With egress rules, connections only survive if there is a standby, because otherwise the source ports are random.
-// IPv6 connections are always affected: the base rules masquerade them with the IP of the firewall, and egress rules
-// only support IPv4.
+// IPv6 is not translated, so these connections always survive.
 func resetRules(f *Nftables) nftablesRules {
 	if f.primaryPrivateNet == nil {
 		return nil
 	}
 
-	sources := map[string][]string{}
+	var sources []string
 	for _, prefix := range f.primaryPrivateNet.Prefixes {
-		if ip, _, err := net.ParseCIDR(prefix); err == nil {
-			sources[addressFamily(ip)] = append(sources[addressFamily(ip)], prefix)
+		if ip, _, err := net.ParseCIDR(prefix); err == nil && ip.To4() != nil {
+			sources = append(sources, prefix)
 		}
 	}
+	if len(sources) == 0 {
+		return nil
+	}
 
-	sharedIPv4 := map[string]bool{}
+	sharedIPs := map[string]bool{}
 	for _, rule := range f.firewall.Spec.EgressRules {
 		for _, i := range rule.IPs {
 			if ip := net.ParseIP(i); ip != nil && ip.To4() != nil {
-				sharedIPv4[rule.NetworkID] = true
+				sharedIPs[rule.NetworkID] = true
 			}
 		}
 	}
@@ -180,17 +172,14 @@ func resetRules(f *Nftables) nftablesRules {
 		if n.NetworkType == nil || *n.NetworkType != mn.External || n.Vrf == nil || n.Nat == nil || !*n.Nat {
 			continue
 		}
-
-		for _, family := range addressFamilies {
-			if len(sources[family]) == 0 || (family == "ip" && sharedIPv4[id] && hasStandby(f)) {
-				continue
-			}
-
-			rules = append(rules, fmt.Sprintf(
-				`%s saddr { %s } oifname "vlan%d" tcp flags & (syn | rst) == 0x0 ct state new counter reject with tcp reset comment "reset unknown connections to %s"`,
-				family, strings.Join(sources[family], ", "), *n.Vrf, id,
-			))
+		if sharedIPs[id] && hasStandby(f) {
+			continue
 		}
+
+		rules = append(rules, fmt.Sprintf(
+			`ip saddr { %s } oifname "vlan%d" tcp flags & (syn | rst) == 0x0 ct state new counter reject with tcp reset comment "reset unknown connections to %s"`,
+			strings.Join(sources, ", "), *n.Vrf, id,
+		))
 	}
 
 	return uniqueSorted(rules)
