@@ -103,7 +103,14 @@ func snatRules(f *Nftables) (nftablesRules, error) {
 			for k, ip := range ips {
 				hmap = append(hmap, fmt.Sprintf("%d : %s", k, ip))
 			}
-			to = fmt.Sprintf("to jhash ip daddr . tcp sport mod %d map { %s }", len(ips), strings.Join(hmap, ", "))
+			hash := fmt.Sprintf("jhash ip daddr . tcp sport mod %d", len(ips))
+			if hasStandby(f) {
+				// Without a fixed seed, every firewall uses its own one and the standby would choose another IP for the
+				// same connection. As the source port is preserved, the node has to be part of the hash. Otherwise,
+				// nodes that use the same port for the same backend would also get the same IP.
+				hash = fmt.Sprintf("jhash ip saddr . ip daddr . tcp sport mod %d seed 0x1", len(ips))
+			}
+			to = fmt.Sprintf("to %s map { %s }", hash, strings.Join(hmap, ", "))
 		}
 
 		snatRule := snatRule{

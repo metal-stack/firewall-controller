@@ -305,11 +305,20 @@ func TestSnatRules(t *testing.T) {
 	}
 }
 
-func TestSnatRule_random(t *testing.T) {
-	for replicas, want := range map[int]string{
-		0: `ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat 185.0.0.2 random comment "snat for internet"`,
-		1: `ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat 185.0.0.2 random comment "snat for internet"`,
-		2: `ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat 185.0.0.2 comment "snat for internet"`,
+func TestSnatRule_standby(t *testing.T) {
+	const multiple = `ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat to jhash `
+
+	for _, tt := range []struct {
+		replicas int
+		ips      []string
+		want     string
+	}{
+		{0, []string{"185.0.0.2"}, `ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat 185.0.0.2 random comment "snat for internet"`},
+		{1, []string{"185.0.0.2"}, `ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat 185.0.0.2 random comment "snat for internet"`},
+		{2, []string{"185.0.0.2"}, `ip saddr { 10.0.1.0/24 } oifname "vlan1" counter snat 185.0.0.2 comment "snat for internet"`},
+		{1, []string{"185.0.0.2", "185.0.0.3"}, multiple + `ip daddr . tcp sport mod 2 map { 0 : 185.0.0.2, 1 : 185.0.0.3 } random comment "snat for internet"`},
+		// both firewalls have to choose the same ip for a connection
+		{2, []string{"185.0.0.2", "185.0.0.3"}, multiple + `ip saddr . ip daddr . tcp sport mod 2 seed 0x1 map { 0 : 185.0.0.2, 1 : 185.0.0.3 } comment "snat for internet"`},
 	} {
 		var (
 			private, internet       = "private", "internet"
@@ -317,9 +326,9 @@ func TestSnatRule_random(t *testing.T) {
 			vrf                     = int64(1)
 		)
 		fw := &firewallv2.Firewall{
-			Replicas: replicas,
+			Replicas: tt.replicas,
 			Spec: firewallv2.FirewallSpec{
-				EgressRules: []firewallv2.EgressRuleSNAT{{NetworkID: internet, IPs: []string{"185.0.0.2"}}},
+				EgressRules: []firewallv2.EgressRuleSNAT{{NetworkID: internet, IPs: tt.ips}},
 			},
 			Status: firewallv2.FirewallStatus{
 				FirewallNetworks: []firewallv2.FirewallNetwork{
@@ -333,8 +342,8 @@ func TestSnatRule_random(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if diff := cmp.Diff(nftablesRules{want}, got); diff != "" {
-			t.Errorf("%d replicas: %v", replicas, diff)
+		if diff := cmp.Diff(nftablesRules{tt.want}, got); diff != "" {
+			t.Errorf("%d replicas, %d ips: %v", tt.replicas, len(tt.ips), diff)
 		}
 	}
 }
