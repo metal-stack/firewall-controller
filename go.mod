@@ -13,7 +13,7 @@ require (
 	github.com/metal-stack/api v0.13.0
 	github.com/metal-stack/firewall-controller-manager v0.6.3-0.20270101223451-ae2c769f1d48
 	github.com/metal-stack/metal-lib v0.26.4
-	github.com/metal-stack/os-installer v0.3.6-0.20270101220045-decb5e826603
+	github.com/metal-stack/os-installer v0.3.6-0.20270102064904-49879e268f9d
 	github.com/metal-stack/v v1.0.3
 	github.com/miekg/dns v1.1.73
 	github.com/stretchr/testify v1.12.1

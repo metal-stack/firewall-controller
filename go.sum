@@ -143,8 +143,8 @@ github.com/metal-stack/firewall-controller-manager v0.6.3-0.20270101223451-ae2c7
 github.com/metal-stack/firewall-controller-manager v0.6.3-0.20270101223451-ae2c769f1d48/go.mod h1:sYlFUCZDo1l60edNKAGzJ2PmligSwC5942ucY7b7F/Q=
 github.com/metal-stack/metal-lib v0.26.4 h1:Qg+JorX0AgQCkrCK07wvstGEoRcm/Y97E2UG5ZBAXjo=
 github.com/metal-stack/metal-lib v0.26.4/go.mod h1:cNXjPBs8SFnjqfBobuSbm5mDk6E/jS8PVeIOrV/7POE=
-github.com/metal-stack/os-installer v0.3.6-0.20270101220045-decb5e826603 h1:PyUBRTQ/rFjyhCzGgvngo/M2gCjAMH+/Ky27CkQmZ+Q=
-github.com/metal-stack/os-installer v0.3.6-0.20270101220045-decb5e826603/go.mod h1:wX527/mVdR+BEWXIuSkAPsPKMLNijdtJOmVDJewXFZ8=
+github.com/metal-stack/os-installer v0.3.6-0.20270102064904-49879e268f9d h1:o8wQ541WBZUdmOl226T7AkrbV3vBDJifwQv+BpDOSYE=
+github.com/metal-stack/os-installer v0.3.6-0.20270102064904-49879e268f9d/go.mod h1:wX527/mVdR+BEWXIuSkAPsPKMLNijdtJOmVDJewXFZ8=
 github.com/metal-stack/v v1.0.3 h1:Sh2oBlnxrCUD+mVpzfC8HiqL045YWkxs0gpTvkjppqs=
 github.com/metal-stack/v v1.0.3/go.mod h1:YTahEu7/ishwpYKnp/VaW/7nf8+PInogkfGwLcGPdXg=
 github.com/miekg/dns v1.1.73 h1:uhT8nJxmTrPJYClxVxTCX+CVn6qnzSiybRk72Z6DgrE=
